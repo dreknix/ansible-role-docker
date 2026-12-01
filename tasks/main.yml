@@ -29,6 +29,7 @@
   failed_when: false
 
 - name: Merge new setting into daemon.json
+  become: true
   ansible.builtin.copy:
     dest: /etc/docker/daemon.json
     content: >-
