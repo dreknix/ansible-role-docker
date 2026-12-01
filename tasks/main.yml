@@ -15,33 +15,37 @@
     state: "{{ docker_package_state }}"
   notify: docker_restart_dockerd
 
-- name: Check if Docker daemon.json exists
-  ansible.builtin.stat:
-    path: "{{ docker_daemon_file }}"
-  register: docker_daemon_stat_result
-
-- name: Create Docker daemon.json
-  become: true
-  ansible.builtin.template:
-    src: "daemon.json.j2"
-    dest: "{{ docker_daemon_file }}"
-    mode: "0644"
-  when: not docker_daemon_stat_result.stat.exists
-
-- name: Ensure Docker logs send to journald
-  become: true
-  ansible.builtin.lineinfile:
-    path: "{{ docker_daemon_file }}"
-    regexp: '"log-driver": '
-    insertbefore: '^}'
-    line: '  "log-driver": "journald"'
-
 - name: Ensure Docker is started and enabled at boot
   become: true
   ansible.builtin.service:
     name: docker
     state: "{{ docker_service_state }}"
     enabled: "{{ docker_service_enabled }}"
+
+- name: Read existing daemon.json
+  ansible.builtin.slurp:
+    src: /etc/docker/daemon.json
+  register: daemon_json_raw
+  failed_when: false
+
+- name: Merge new setting into daemon.json
+  ansible.builtin.copy:
+    dest: /etc/docker/daemon.json
+    content: >-
+      {{ (
+           (daemon_json_raw.content | b64decode | from_json)
+           if daemon_json_raw.content is defined else {}
+         )
+         | combine(docker_daemon_settings, recursive=True)
+         | to_nice_json }}
+    owner: root
+    group: root
+    mode: "0644"
+    backup: true
+  vars:
+    docker_daemon_settings:
+      log-driver: "journald"
+  notify: docker_restart_dockerd
 
 - name: Ensure handlers are notified
   ansible.builtin.meta: flush_handlers
